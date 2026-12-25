@@ -44,8 +44,51 @@ def parse_jd(text):
 
 
 def get_years(text):
-    m = re.search(r"(\d+)\+?\s*years", text.lower())
-    return int(m.group(1)) if m else 0
+    experience_pattern = (
+        r"(?<!\d)(\d+)\+?\s+years?\s+"
+        r"(?:(?:of|combined|project|and|professional|practical|industry|work|relevant|total|hands-on)\s+)"
+        r"{0,6}experience\b"
+    )
+    m = re.search(
+        experience_pattern,
+        text,
+        re.IGNORECASE,
+    )
+    return int(m.group(1)) if m else None
+
+
+def get_candidate_name(text):
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+
+        name_match = re.match(
+            r"^(?:(?:candidate|applicant)\s+)?name\s*[:\-]\s*(.*)$",
+            line,
+            re.IGNORECASE,
+        )
+        if name_match:
+            line = name_match.group(1)
+        elif re.match(
+            r"^(?:e-?mail|phone|mobile|location|address|contact|linkedin|website)\b",
+            line,
+            re.IGNORECASE,
+        ):
+            continue
+
+        line = re.split(r"\s*(?:\||•|·)\s*|\s+[–—-]\s+|\s{2,}", line, maxsplit=1)[0]
+        contact = re.search(
+            r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|(?<!\w)\+?\d[\d().\s-]{6,}\d(?!\w)",
+            line,
+        )
+        if contact:
+            line = line[:contact.start()]
+
+        name = line.strip(" ,;:-|")
+        if name and not re.search(r"[\d@]", name):
+            return name
+    return "Not found"
 
 
 def rank_candidates(df, jd_text):
@@ -65,6 +108,7 @@ def rank_candidates(df, jd_text):
         final = 0.60 * skill_score + 0.25 * sim[i] + 0.15 * exp_score
         rows.append({
             "name": r["name"], "file": r["file"], "years": r["years"],
+            "experience_found": r["experience_found"],
             "required_match_%": round(req_score * 100), "preferred_match_%": round(pref_score * 100),
             "skill_match_%": round(skill_score * 100, 1), "experience_score_%": round(exp_score * 100, 1),
             "text_similarity": round(sim[i], 3), "final_score": round(final * 100, 1),
@@ -80,7 +124,7 @@ def rank_candidates(df, jd_text):
 def load_resume(file_name, text):
     return {
         "file": file_name,
-        "name": text.split("\n")[0].strip(),
+        "name": get_candidate_name(text),
         "raw": text,
     }
 
@@ -163,7 +207,9 @@ if st.button("Rank resumes", type="primary"):
                 df = pd.DataFrame(resumes)
                 df["clean"] = df["raw"].apply(clean_text)
                 df["skills"] = df["raw"].apply(extract_skills)
-                df["years"] = df["raw"].apply(get_years)
+                df["reported_years"] = df["raw"].apply(get_years)
+                df["experience_found"] = df["reported_years"].notna()
+                df["years"] = df["reported_years"].fillna(0).astype(int)
                 ranked = rank_candidates(df, job_description)
         except (PdfReadError, ValueError) as error:
             st.error(f"Could not process the selected resumes or job description: {error}")
@@ -184,6 +230,10 @@ if st.button("Rank resumes", type="primary"):
                     "Final score": ranked["final_score"],
                     "Skill match": ranked["skill_match_%"],
                     "TF-IDF similarity": ranked["text_similarity"],
+                    "Work experience": [
+                        f"{years} {'year' if years == 1 else 'years'}" if found else "Not found"
+                        for years, found in zip(ranked["years"], ranked["experience_found"])
+                    ],
                     "Experience score": ranked["experience_score_%"],
                     "Missing skills": [
                         f"Required: {required}; Preferred: {preferred}"

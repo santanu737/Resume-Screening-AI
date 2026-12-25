@@ -11,6 +11,8 @@ A Streamlit web app that ranks fictional or user-provided text resumes against a
 
 The app extracts selectable text from PDFs; scanned/image-only PDFs and password-protected PDFs are not supported. It reuses the notebook's text cleaning, skill extraction, job-description parsing, and scoring formulas.
 
+Experience is counted from explicit statements such as "2 years of experience." If no statement is found, the experience score uses 0 and the table shows "Not found."
+
 > Screening aid only, not a hiring decision. Do not upload real people's resumes.
 
 ## Run locally
