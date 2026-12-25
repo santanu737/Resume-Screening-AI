@@ -4,12 +4,12 @@ A Streamlit web app that ranks fictional or user-provided text resumes against a
 
 ## Features
 
-- Paste a job description and upload multiple `.txt` resumes.
+- Paste a job description and upload multiple `.txt` or text-based `.pdf` resumes.
 - Rank candidates by final score and review skill match, TF-IDF similarity, experience score, and missing skills.
 - Download the ranked results as a CSV file.
 - Select **Try sample data** to use the fictional resumes in `data/resumes/` and the job description in `data/job_description.txt`.
 
-The app reuses the notebook's text cleaning, skill extraction, job-description parsing, and scoring formulas.
+The app extracts selectable text from PDFs; scanned/image-only PDFs and password-protected PDFs are not supported. It reuses the notebook's text cleaning, skill extraction, job-description parsing, and scoring formulas.
 
 > Screening aid only, not a hiring decision. Do not upload real people's resumes.
 

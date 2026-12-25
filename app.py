@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from pypdf import PdfReader
+from pypdf.errors import PdfReadError
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
@@ -83,6 +85,25 @@ def load_resume(file_name, text):
     }
 
 
+def extract_uploaded_text(uploaded_file):
+    if uploaded_file.name.lower().endswith(".pdf"):
+        reader = PdfReader(io.BytesIO(uploaded_file.getvalue()))
+        if reader.is_encrypted:
+            raise ValueError(f"{uploaded_file.name} is password-protected.")
+        text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        if not text.strip():
+            raise ValueError(f"{uploaded_file.name} has no extractable text; scanned PDFs are not supported.")
+        return text
+
+    try:
+        text = uploaded_file.getvalue().decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError(f"{uploaded_file.name} is not a UTF-8 text file.") from error
+    if not text.strip():
+        raise ValueError(f"{uploaded_file.name} is empty.")
+    return text
+
+
 def load_sample_data():
     sample_jd = Path("data/job_description.txt").read_text(encoding="utf-8")
     resumes = []
@@ -117,8 +138,8 @@ job_description = st.text_area(
     height=220,
 )
 uploaded_files = st.file_uploader(
-    "Upload one or more .txt resumes",
-    type=["txt"],
+    "Upload one or more .txt or .pdf resumes",
+    type=["txt", "pdf"],
     accept_multiple_files=True,
 )
 
@@ -130,27 +151,25 @@ if st.button("Rank resumes", type="primary"):
         st.info("Enter a job description before ranking resumes.")
     else:
         resumes = []
-        if uploaded_files:
-            for uploaded_file in uploaded_files:
-                text = uploaded_file.getvalue().decode("utf-8")
-                resumes.append(load_resume(uploaded_file.name, text))
-        elif st.session_state.use_sample_data:
-            resumes = sample_resumes
+        try:
+            if uploaded_files:
+                for uploaded_file in uploaded_files:
+                    text = extract_uploaded_text(uploaded_file)
+                    resumes.append(load_resume(uploaded_file.name, text))
+            elif st.session_state.use_sample_data:
+                resumes = sample_resumes
 
-        if not resumes:
-            st.info("Upload at least one .txt resume, or select Try sample data.")
-        elif any(not resume["raw"].strip() for resume in resumes):
-            st.error("One or more selected resumes are empty. Upload files with resume text.")
-        else:
-            df = pd.DataFrame(resumes)
-            df["clean"] = df["raw"].apply(clean_text)
-            df["skills"] = df["raw"].apply(extract_skills)
-            df["years"] = df["raw"].apply(get_years)
-
-            try:
+            if resumes:
+                df = pd.DataFrame(resumes)
+                df["clean"] = df["raw"].apply(clean_text)
+                df["skills"] = df["raw"].apply(extract_skills)
+                df["years"] = df["raw"].apply(get_years)
                 ranked = rank_candidates(df, job_description)
-            except ValueError as error:
-                st.error(f"Could not rank these inputs: {error}")
+        except (PdfReadError, ValueError) as error:
+            st.error(f"Could not process the selected resumes or job description: {error}")
+        else:
+            if not resumes:
+                st.info("Upload at least one .txt or .pdf resume, or select Try sample data.")
             else:
                 required_missing = ranked["missing_required"].apply(
                     lambda skills: ", ".join(skills) if skills else "None"

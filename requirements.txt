@@ -3,4 +3,5 @@ numpy
 matplotlib
 scikit-learn==1.10.0
 streamlit
+pypdf
 jupyter
