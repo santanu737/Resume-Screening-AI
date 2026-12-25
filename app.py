@@ -1,0 +1,180 @@
+import glob
+import io
+import re
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
+
+
+SKILLS_DB = [
+    "python", "java", "c++", "sql", "excel", "git", "linux", "docker", "kubernetes", "aws", "terraform", "ci/cd",
+    "machine learning", "deep learning", "nlp", "statistics", "data visualization", "scikit-learn", "pandas", "numpy",
+    "matplotlib", "tensorflow", "pytorch", "power bi", "tableau",
+    "html", "css", "javascript", "react", "node.js", "mongodb", "rest api",
+]
+
+
+def clean_text(t):
+    t = t.lower()
+    t = re.sub(r"[^a-z0-9+#./\s-]", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def extract_skills(text):
+    text = clean_text(text)
+    found = set()
+    for s in SKILLS_DB:
+        if re.search(r"(?<![\w+#])" + re.escape(s) + r"(?![\w+#])", text):
+            found.add(s)
+    return found
+
+
+def parse_jd(text):
+    low = text.lower()
+    req_part = low.split("required skills")[1].split("nice to have")[0] if "required skills" in low else low
+    nice_part = low.split("nice to have")[1] if "nice to have" in low else ""
+    m = re.search(r"(\d+)\+?\s*years", nice_part.split("experience")[-1] if "experience" in nice_part else low)
+    years = int(m.group(1)) if m else 0
+    return extract_skills(req_part), extract_skills(nice_part.split("experience")[0]), years
+
+
+def get_years(text):
+    m = re.search(r"(\d+)\+?\s*years", text.lower())
+    return int(m.group(1)) if m else 0
+
+
+def rank_candidates(df, jd_text):
+    required, preferred, min_years = parse_jd(jd_text)
+    vec = TfidfVectorizer(ngram_range=(1, 2), stop_words="english")
+    mat = vec.fit_transform(list(df["clean"]) + [clean_text(jd_text)])
+    sim = cosine_similarity(mat[:-1], mat[-1]).ravel()
+
+    rows = []
+    for i, r in df.reset_index(drop=True).iterrows():
+        req_hit = r["skills"] & required
+        pref_hit = r["skills"] & preferred
+        req_score = len(req_hit) / len(required) if required else 0
+        pref_score = len(pref_hit) / len(preferred) if preferred else 0
+        skill_score = 0.75 * req_score + 0.25 * pref_score
+        exp_score = min(r["years"] / min_years, 1.0) if min_years else 1.0
+        final = 0.60 * skill_score + 0.25 * sim[i] + 0.15 * exp_score
+        rows.append({
+            "name": r["name"], "file": r["file"], "years": r["years"],
+            "required_match_%": round(req_score * 100), "preferred_match_%": round(pref_score * 100),
+            "skill_match_%": round(skill_score * 100, 1), "experience_score_%": round(exp_score * 100, 1),
+            "text_similarity": round(sim[i], 3), "final_score": round(final * 100, 1),
+            "missing_required": sorted(required - r["skills"]),
+            "missing_preferred": sorted(preferred - r["skills"]),
+        })
+    out = pd.DataFrame(rows).sort_values("final_score", ascending=False).reset_index(drop=True)
+    out.index += 1
+    out.index.name = "rank"
+    return out
+
+
+def load_resume(file_name, text):
+    return {
+        "file": file_name,
+        "name": text.split("\n")[0].strip(),
+        "raw": text,
+    }
+
+
+def load_sample_data():
+    sample_jd = Path("data/job_description.txt").read_text(encoding="utf-8")
+    resumes = []
+    for path in sorted(glob.glob("data/resumes/*.txt")):
+        text = Path(path).read_text(encoding="utf-8")
+        resumes.append(load_resume(Path(path).name, text))
+    return sample_jd, resumes
+
+
+st.set_page_config(page_title="AI Resume Screening System", page_icon="📄", layout="wide")
+st.title("AI Resume Screening System")
+st.warning(
+    "This is a screening aid, not a hiring decision. Do not upload real people's resumes."
+)
+
+sample_jd, sample_resumes = load_sample_data()
+if "use_sample_data" not in st.session_state:
+    st.session_state.use_sample_data = False
+
+if st.button("Try sample data"):
+    st.session_state.use_sample_data = True
+    st.session_state.job_description = sample_jd
+
+if st.session_state.use_sample_data and st.button("Clear sample selection"):
+    st.session_state.use_sample_data = False
+    st.session_state.job_description = ""
+
+job_description = st.text_area(
+    "Paste the job description",
+    key="job_description",
+    placeholder="Include required skills, preferred skills, and experience requirements.",
+    height=220,
+)
+uploaded_files = st.file_uploader(
+    "Upload one or more .txt resumes",
+    type=["txt"],
+    accept_multiple_files=True,
+)
+
+if st.session_state.use_sample_data:
+    st.caption("Sample job description and fictional resumes are selected.")
+
+if st.button("Rank resumes", type="primary"):
+    if not job_description.strip():
+        st.info("Enter a job description before ranking resumes.")
+    else:
+        resumes = []
+        if uploaded_files:
+            for uploaded_file in uploaded_files:
+                text = uploaded_file.getvalue().decode("utf-8")
+                resumes.append(load_resume(uploaded_file.name, text))
+        elif st.session_state.use_sample_data:
+            resumes = sample_resumes
+
+        if not resumes:
+            st.info("Upload at least one .txt resume, or select Try sample data.")
+        elif any(not resume["raw"].strip() for resume in resumes):
+            st.error("One or more selected resumes are empty. Upload files with resume text.")
+        else:
+            df = pd.DataFrame(resumes)
+            df["clean"] = df["raw"].apply(clean_text)
+            df["skills"] = df["raw"].apply(extract_skills)
+            df["years"] = df["raw"].apply(get_years)
+
+            try:
+                ranked = rank_candidates(df, job_description)
+            except ValueError as error:
+                st.error(f"Could not rank these inputs: {error}")
+            else:
+                required_missing = ranked["missing_required"].apply(
+                    lambda skills: ", ".join(skills) if skills else "None"
+                )
+                preferred_missing = ranked["missing_preferred"].apply(
+                    lambda skills: ", ".join(skills) if skills else "None"
+                )
+                display = pd.DataFrame({
+                    "Rank": ranked.index,
+                    "Name": ranked["name"],
+                    "File": ranked["file"],
+                    "Final score": ranked["final_score"],
+                    "Skill match": ranked["skill_match_%"],
+                    "TF-IDF similarity": ranked["text_similarity"],
+                    "Experience score": ranked["experience_score_%"],
+                    "Missing skills": [
+                        f"Required: {required}; Preferred: {preferred}"
+                        for required, preferred in zip(required_missing, preferred_missing)
+                    ],
+                })
+                st.dataframe(display, hide_index=True, width="stretch")
+                st.download_button(
+                    "Download ranked results as CSV",
+                    data=display.to_csv(index=False).encode("utf-8"),
+                    file_name="ranked_candidates.csv",
+                    mime="text/csv",
+                )

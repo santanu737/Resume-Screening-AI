@@ -1,52 +1,38 @@
 # AI Resume Screening System
 
-**Future Interns — Machine Learning Track, Task 3**
+A Streamlit web app that ranks fictional or user-provided text resumes against a job description. It extends my [Future Interns ML Task 3 project](https://github.com/santanu737/FUTURE_ML_03) with an interactive web interface.
 
-This project demonstrates an end-to-end machine learning workflow for screening resumes. It reads candidate profiles, extracts technical skills, compares each profile with a job description, ranks candidates, and identifies missing skills.
+## Features
 
-## Project contents
+- Paste a job description and upload multiple `.txt` resumes.
+- Rank candidates by final score and review skill match, TF-IDF similarity, experience score, and missing skills.
+- Download the ranked results as a CSV file.
+- Select **Try sample data** to use the fictional resumes in `data/resumes/` and the job description in `data/job_description.txt`.
 
-| Path | Description |
-|---|---|
-| `resume_screening.ipynb` | Complete data-processing, ranking, visualization, and evaluation workflow |
-| `data/resumes/` | 40 fictional resume examples in text format |
-| `data/job_description.txt` | Sample Machine Learning Engineer role |
-| `data/generate_data.py` | Rebuilds the fictional resume dataset |
-| `outputs/ranked_candidates.csv` | Ranked candidates with scores and skill gaps |
-| `outputs/01_top_candidates.png` | Top-candidate score chart |
-| `outputs/02_skill_availability.png` | Candidate skill-frequency chart |
+The app reuses the notebook's text cleaning, skill extraction, job-description parsing, and scoring formulas.
 
-## Screening method
+> Screening aid only, not a hiring decision. Do not upload real people's resumes.
 
-1. Clean and normalize resume text while preserving technical terms such as `c++`, `node.js`, and `ci/cd`.
-2. Extract skills using a curated dictionary and word-boundary matching.
-3. Parse required skills, preferred skills, and minimum experience from the job description.
-4. Calculate an experience score and TF-IDF text similarity.
-5. Combine scores to rank candidates and produce missing-skill lists.
+## Run locally
 
-The final score combines 60% skill match, 25% TF-IDF cosine similarity, and 15% experience fit. Skill match itself gives 75% weight to required skills and 25% to preferred skills.
+From the project folder, create and activate a virtual environment and install the requirements.
 
-## Dataset
+### Windows PowerShell
 
-The resumes are fictional and were generated only for demonstration. They do not represent real people or employment records. The generator creates varied summaries, project descriptions, education details, and experience levels.
-
-Replace `data/resumes/` and `data/job_description.txt` with your own approved resumes and role description to run the system on a new candidate set.
-
-> This system is a screening aid, not an automated hiring decision maker. Human review is essential, and real-world use should include bias and fairness checks.
-
-## Setup and run
-
-```bash
-pip install -r requirements.txt
-jupyter notebook resume_screening.ipynb
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+streamlit run app.py
 ```
 
-To regenerate the fictional dataset:
+### macOS or Linux
 
 ```bash
-python data/generate_data.py
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+streamlit run app.py
 ```
 
-## Technologies
-
-Python, Pandas, NumPy, Scikit-learn, TF-IDF, cosine similarity, Matplotlib, and regular expressions.
+Streamlit prints a local URL after the app starts. The original notebook workflow is available in `resume_screening.ipynb`.
